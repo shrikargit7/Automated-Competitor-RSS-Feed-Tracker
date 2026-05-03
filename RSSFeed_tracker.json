@@ -1,0 +1,222 @@
+{
+  "name": "RSSFeed_tracker",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "0fbf66cd-ae47-4e89-aae1-1ad92fc95754",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "url": "https://www.crayon.co/blog/rss.xml",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        208,
+        0
+      ],
+      "id": "d7aa65ae-eacd-449c-97e4-24496f44d503",
+      "name": "RSS Read"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\n// Create a date object for right now, then subtract 3 months\nconst threeMonthsAgo = new Date();\nthreeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);\n\nconst recentItems = items.filter(item => {\n  const pubDate = new Date(item.json.isoDate);\n  return pubDate > threeMonthsAgo;\n});\n\n// If no new posts in the last 3 months, return a placeholder so workflow doesn't break\nif (recentItems.length === 0) {\n  return [{ json: { skip: true, message: \"No new posts in the last 3 months\" } }];\n}\n\nreturn recentItems.map(item => ({\n  json: {\n    title: item.json.title,\n    snippet: item.json.contentSnippet,\n    link: item.json.link,\n    date: item.json.isoDate,\n    category: item.json.categories?.[0] || \"Unknown\",\n    competitor: \"Crayon\"\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "dc63db30-71ec-4bbd-9003-38f3418dc7e8",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"claude-haiku-4-5-20251001\",\n  \"max_tokens\": 1000,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": {{ JSON.stringify(\"You are a competitive intelligence analyst at a B2B SaaS company that competes with Crayon. Analyze this competitor content and return JSON only. No markdown, no code fences.\\n\\nReturn these exact fields:\\n- intel_type: one of [PRODUCT, PRICING, POSITIONING, PARTNERSHIP, HIRING, OTHER]\\n- urgency: one of [HIGH, MEDIUM, LOW]\\n- summary: 1-2 sentences a sales rep could immediately act on\\n- battlecard_section: which battlecard section this affects (e.g. Objection Handling, Pricing, Features, Why Us)\\n- reasoning: 1 sentence explaining your urgency call\\n\\nCompetitor: \" + $json.competitor + \"\\nTitle: \" + $json.title + \"\\nContent: \" + $json.snippet + \"\\nCategory: \" + $json.category) }}\n    }\n  ]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        624,
+        0
+      ],
+      "id": "3aa489bd-ed11-4176-a577-a7eb87e147d0",
+      "name": "HTTP Request",
+      "credentials": {
+        "anthropicApi": {
+          "id": "Dq2dY9RW2xiS6g2q",
+          "name": "Anthropic account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst raw = items[0].json.content[0].text;\n\nconst cleaned = raw\n  .replace(/```json\\n/g, '')\n  .replace(/```/g, '')\n  .trim();\n\nconst parsed = JSON.parse(cleaned);\n\nreturn [{\n  json: {\n    intel_type: parsed.intel_type,\n    urgency: parsed.urgency,\n    summary: parsed.summary,\n    battlecard_section: parsed.battlecard_section,\n    reasoning: parsed.reasoning\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        832,
+        0
+      ],
+      "id": "a76a2fef-5ff0-4e90-a543-36ff98b4d948",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const claudeOutput = $input.first().json;\n\n// Reference the RSS filter node output for post metadata\nconst postData = $('Code in JavaScript').first().json;\n\nconst urgencyEmoji = {\n  'HIGH': '🔴',\n  'MEDIUM': '🟡',\n  'LOW': '🟢'\n};\n\nreturn [{\n  json: {\n    competitor: postData.competitor,\n    title: postData.title,\n    link: postData.link,\n    date: postData.date,\n    intel_type: claudeOutput.intel_type,\n    urgency: claudeOutput.urgency,\n    urgency_emoji: urgencyEmoji[claudeOutput.urgency] || '⚪',\n    summary: claudeOutput.summary,\n    battlecard_section: claudeOutput.battlecard_section,\n    reasoning: claudeOutput.reasoning\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        0
+      ],
+      "id": "d917caaa-983b-46eb-95a4-862c2df31904",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0AH52FSVQS",
+          "mode": "list",
+          "cachedResultName": "competitor-intel"
+        },
+        "text": "={{ $json.urgency_emoji }} *New Competitor Intel — {{ $json.competitor }}*  *{{ $json.title }}*  *Type:* {{ $json.intel_type }} | *Urgency:* {{ $json.urgency }} | *Battlecard:* {{ $json.battlecard_section }}  *Summary:* {{ $json.summary }}  *Why it matters:* {{ $json.reasoning }}  *Published:* {{ $json.date }} 🔗 {{ $json.link }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [
+        1248,
+        0
+      ],
+      "id": "7fa8418b-53ac-4b3e-b317-be1f9c9249d8",
+      "name": "Send a message",
+      "webhookId": "3e4f9067-53eb-4761-8457-ceb5ddefc8d7",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "10vv7XF9pwxNVwfr",
+          "name": "Slack account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "RSS Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS Read": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "10bc60f6-79b1-4ffb-9d7b-285ca9faf999",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "0e0ab2ae97f5b69fee3f02a8865ad6619f4c1b6cc5c6d314932ac005be412b88"
+  },
+  "id": "MO4XmeyMrUBCd3Nq",
+  "tags": []
+}
